@@ -432,7 +432,8 @@
 "result_hook.thread_count" = "%d results";
 "result_hook.copy_latest" = "Copy latest Markdown";
 "result_hook.scroll_bottom" = "Jump to bottom";
-"result_composer.placeholder" = "Type Chinese, ⌘↩ to translate into English and copy";
+"result_composer.placeholder" = "Type Chinese, Return to translate into English and copy";
+"result_composer.copied" = "Copied";
 "result_composer.send" = "Translate";
 "result_composer.copy" = "Copy translation";
 "result_composer.close" = "Close translation";

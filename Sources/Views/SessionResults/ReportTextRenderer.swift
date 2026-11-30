@@ -35,25 +35,40 @@ enum ReportTextRenderer {
         return builder.output
     }
 
+    /// Marks the span of one result; the text view draws each span as a card.
+    static let cardKey = NSAttributedString.Key("PeachyReportCard")
+    /// Vertical room between cards, which includes each card's own top and bottom padding.
+    static let cardGap: CGFloat = 40
+
     /// Several results of one session as one text, each led by its time, so selection still
     /// spans the whole session.
     static func renderThread(_ items: [(time: String, markdown: String)], palette: Palette = Palette()) -> NSAttributedString {
         let output = NSMutableAttributedString()
         for (index, item) in items.enumerated() {
+            let start = output.length
             let style = NSMutableParagraphStyle()
-            style.paragraphSpacingBefore = index == 0 ? 0 : 22
-            style.paragraphSpacing = 6
+            style.paragraphSpacingBefore = index == 0 ? 0 : cardGap
+            style.paragraphSpacing = 8
             output.append(NSAttributedString(string: item.time + "\n", attributes: [
                 .font: NSFont.systemFont(ofSize: bodySize - 2, weight: .semibold),
                 .foregroundColor: palette.muted,
                 .paragraphStyle: style,
             ]))
             output.append(render(item.markdown, palette: palette))
+            output.addAttribute(cardKey, value: index, range: NSRange(location: start, length: output.length - start))
             if index < items.count - 1 {
                 output.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: bodySize)]))
             }
         }
         return output
+    }
+
+    static func cardRanges(in text: NSAttributedString) -> [NSRange] {
+        var ranges: [NSRange] = []
+        text.enumerateAttribute(cardKey, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            if value != nil { ranges.append(range) }
+        }
+        return ranges
     }
 
     /// Inherited inline and block state while walking the tree.

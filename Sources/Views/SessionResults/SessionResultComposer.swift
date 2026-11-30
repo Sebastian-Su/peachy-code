@@ -15,72 +15,108 @@ struct SessionResultComposer: View {
     @State private var isRunning = false
     @State private var copied = false
 
+    private var canSend: Bool {
+        !isRunning && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let output {
-                HStack(alignment: .top, spacing: 8) {
-                    ScrollView {
-                        Text(output)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 120)
-                    VStack(spacing: 6) {
-                        Button {
-                            copy(output)
-                        } label: {
-                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        }
-                        .help(t("result_composer.copy"))
-                        .accessibilityLabel(t("result_composer.copy"))
-                        Button {
-                            self.output = nil
-                            error = nil
-                        } label: {
-                            Image(systemName: "xmark")
-                        }
-                        .help(t("result_composer.close"))
-                        .accessibilityLabel(t("result_composer.close"))
-                    }
-                }
-                .padding(10)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-            }
+            if let output { outputCard(output) }
             if let error {
                 Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(Constants.body(size: 12))
+                    .foregroundColor(Constants.destructiveRed)
+                    .padding(.horizontal, 4)
             }
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: $text)
-                    .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .frame(minHeight: 44, maxHeight: 110)
-                if text.isEmpty {
-                    Text(t("result_composer.placeholder"))
-                        .foregroundStyle(.tertiary)
-                        .padding(.leading, 5)
-                        .allowsHitTesting(false)
+            inputBox
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 14)
+    }
+
+    private func outputCard(_ output: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(title(action))
+                    .font(Constants.body(size: 11, weight: .semibold))
+                    .foregroundColor(Constants.textMuted)
+                if copied {
+                    Text(t("result_composer.copied"))
+                        .font(Constants.body(size: 11))
+                        .foregroundColor(Constants.accentText)
                 }
+                Spacer()
+                Button { copy(output) } label: { Image(systemName: "doc.on.doc") }
+                    .buttonStyle(ResultIconButtonStyle())
+                    .help(t("result_composer.copy"))
+                    .accessibilityLabel(t("result_composer.copy"))
+                Button {
+                    self.output = nil
+                    error = nil
+                } label: { Image(systemName: "xmark") }
+                    .buttonStyle(ResultIconButtonStyle())
+                    .help(t("result_composer.close"))
+                    .accessibilityLabel(t("result_composer.close"))
             }
-            .padding(8)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
+            ScrollView {
+                Text(output)
+                    .font(Constants.body(size: 13))
+                    .foregroundColor(Constants.textPrimary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 96)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .background(Constants.orangePrimarySubtle, in: RoundedRectangle(cornerRadius: Constants.cornerRadiusSmall))
+        .overlay(RoundedRectangle(cornerRadius: Constants.cornerRadiusSmall)
+            .strokeBorder(Constants.orangePrimary.opacity(0.2)))
+    }
+
+    private var inputBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Return sends. An input method keeps Return while it has a candidate open,
+            // so confirming a candidate does not send.
+            TextField("", text: $text, prompt: Text(t("result_composer.placeholder")), axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(Constants.body(size: 13))
+                .lineLimit(1...5)
+                .onSubmit(send)
             HStack(spacing: 6) {
                 ForEach(SessionResultPlugin.ComposerAction.allCases) { item in
-                    Toggle(title(item), isOn: Binding(get: { action == item }, set: { if $0 { action = item } }))
-                        .toggleStyle(.button)
-                        .controlSize(.small)
+                    Button { action = item } label: {
+                        Text(title(item))
+                            .font(Constants.body(size: 11, weight: .semibold))
+                            .foregroundColor(action == item ? Constants.accentText : Constants.textMuted)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 3)
+                            .background(action == item ? Constants.orangePrimaryLight : Constants.chip, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
                 Spacer()
                 if isRunning { ProgressView().controlSize(.small) }
-                // ⌘↩ rather than ↩: Return also confirms an input method's candidate.
-                Button(t("result_composer.send"), action: send)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(isRunning || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(action: send) {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(width: 26, height: 26)
+                        .background(canSend ? Constants.orangePrimary : Constants.textMuted.opacity(0.35), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!canSend)
+                .help(t("result_composer.send"))
+                .accessibilityLabel(t("result_composer.send"))
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Constants.surfaceWhite, in: RoundedRectangle(cornerRadius: Constants.cornerRadius))
+        .overlay(RoundedRectangle(cornerRadius: Constants.cornerRadius).strokeBorder(Constants.border))
+        .shadow(color: Constants.cardShadowColor, radius: Constants.cardShadowRadius, y: Constants.cardShadowY)
     }
 
     private func title(_ action: SessionResultPlugin.ComposerAction) -> String {
