@@ -25,13 +25,23 @@ struct SessionResultComposer: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 120)
-                    Button {
-                        copy(output)
-                    } label: {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    VStack(spacing: 6) {
+                        Button {
+                            copy(output)
+                        } label: {
+                            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        }
+                        .help(t("result_composer.copy"))
+                        .accessibilityLabel(t("result_composer.copy"))
+                        Button {
+                            self.output = nil
+                            error = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .help(t("result_composer.close"))
+                        .accessibilityLabel(t("result_composer.close"))
                     }
-                    .help(t("result_composer.copy"))
-                    .accessibilityLabel(t("result_composer.copy"))
                 }
                 .padding(10)
                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
