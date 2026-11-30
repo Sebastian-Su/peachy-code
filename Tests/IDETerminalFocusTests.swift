@@ -48,6 +48,41 @@ final class IDETerminalFocusTests: XCTestCase {
         XCTAssertEqual(openedURL?.absoluteString, "paseo://h/srv_test/agent/13f0af73-3bfc-4245-84c4-636f7eaa07d3")
     }
 
+    /// Finding a Codex session's terminal runs ps/lsof per Codex process; it must not block the
+    /// main thread, and the jump still uses what it finds.
+    func testCodexTerminalLookupRunsOffTheMainThread() {
+        let session = AgentSession(
+            id: "01a22b85-0893-7ee0-ae90-1ea555dce512", projectDir: "/tmp", projectName: "tmp",
+            agentSource: .codex, status: .active, eventCount: 1, startedAt: Date(), lastEventAt: Date()
+        )
+        let release = DispatchSemaphore(value: 0)
+        let looked = expectation(description: "terminal lookup ran")
+        let focused = expectation(description: "focus used the lookup result")
+        var lookupOnMain: Bool?
+        var target: (Int?, Int?)?
+
+        IDETerminalFocus.focusSession(session, urlOpener: { _ in false }, resolveCodexTerminal: { dir in
+            lookupOnMain = Thread.isMainThread
+            XCTAssertEqual(dir, "/tmp")
+            looked.fulfill()
+            release.wait()
+            return CodexInteractiveBridge.TerminalContext(terminalPid: 42, shellPid: 43)
+        }, focusTerminal: { terminalPid, shellPid in
+            XCTAssertTrue(Thread.isMainThread)
+            target = (terminalPid, shellPid)
+            focused.fulfill()
+        })
+        // Returned while the lookup is still blocked.
+        wait(for: [looked], timeout: 2)
+        XCTAssertNil(target)
+        release.signal()
+        wait(for: [focused], timeout: 2)
+
+        XCTAssertEqual(lookupOnMain, false)
+        XCTAssertEqual(target?.0, 42)
+        XCTAssertEqual(target?.1, 43)
+    }
+
     /// A known client with no focus target does nothing rather than open the wrong app.
     func testOtherHostOpensNothing() {
         var session = AgentSession(
