@@ -35,6 +35,27 @@ enum ReportTextRenderer {
         return builder.output
     }
 
+    /// Several results of one session as one text, each led by its time, so selection still
+    /// spans the whole session.
+    static func renderThread(_ items: [(time: String, markdown: String)], palette: Palette = Palette()) -> NSAttributedString {
+        let output = NSMutableAttributedString()
+        for (index, item) in items.enumerated() {
+            let style = NSMutableParagraphStyle()
+            style.paragraphSpacingBefore = index == 0 ? 0 : 22
+            style.paragraphSpacing = 6
+            output.append(NSAttributedString(string: item.time + "\n", attributes: [
+                .font: NSFont.systemFont(ofSize: bodySize - 2, weight: .semibold),
+                .foregroundColor: palette.muted,
+                .paragraphStyle: style,
+            ]))
+            output.append(render(item.markdown, palette: palette))
+            if index < items.count - 1 {
+                output.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: bodySize)]))
+            }
+        }
+        return output
+    }
+
     /// Inherited inline and block state while walking the tree.
     private struct Context {
         var bold = false

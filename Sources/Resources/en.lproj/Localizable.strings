@@ -429,7 +429,9 @@
 "result_hook.panel" = "PeachyPet floating bubble";
 "result_hook.agent" = "Original Agent session";
 "result_hook.report_title" = "Session result";
-"result_hook.copy" = "Copy Markdown";
+"result_hook.thread_count" = "%d results";
+"result_hook.copy_latest" = "Copy latest Markdown";
+"result_hook.scroll_bottom" = "Jump to bottom";
 "result_composer.placeholder" = "Type Chinese, ⌘↩ to translate into English and copy";
 "result_composer.send" = "Translate";
 "result_composer.copy" = "Copy translation";

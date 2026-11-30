@@ -429,7 +429,9 @@
 "result_hook.panel" = "PeachyPet 桌宠气泡";
 "result_hook.agent" = "原 Agent 会话";
 "result_hook.report_title" = "会话结果";
-"result_hook.copy" = "复制 Markdown";
+"result_hook.thread_count" = "%d 条";
+"result_hook.copy_latest" = "复制最新一条 Markdown";
+"result_hook.scroll_bottom" = "跳到最底部";
 "result_composer.placeholder" = "输入中文，⌘↩ 翻译成英文并复制";
 "result_composer.send" = "翻译";
 "result_composer.copy" = "复制译文";

@@ -1,10 +1,18 @@
 import AppKit
 import SwiftUI
 
-/// The report body as one native text view: ⌘A selects all of it, a drag can span every
-/// block, and ⌘C copies the selection. Rendering runs off the main thread.
+/// One session's results as a single native text view: ⌘A, dragging and copying span every
+/// result. It opens at the bottom, where the newest result is.
 struct ReportTextView: NSViewRepresentable {
-    let markdown: String
+    struct Item: Equatable {
+        let time: String
+        let markdown: String
+    }
+
+    let items: [Item]
+    /// Changing this scrolls to the bottom.
+    var scrollToBottomRequest = 0
+    var onBottomChange: (Bool) -> Void = { _ in }
 
     static func makeScrollView() -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
@@ -21,37 +29,85 @@ struct ReportTextView: NSViewRepresentable {
         return scroll
     }
 
+    /// Within a few points of the end counts as the bottom; a short text is always there.
+    static func isAtBottom(visibleMaxY: CGFloat, documentHeight: CGFloat) -> Bool {
+        visibleMaxY >= documentHeight - 8
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = Self.makeScrollView()
-        (scroll.documentView as? NSTextView)?.delegate = context.coordinator
+        let coordinator = context.coordinator
+        (scroll.documentView as? NSTextView)?.delegate = coordinator
+        scroll.contentView.postsBoundsChangedNotifications = true
+        scroll.documentView?.postsFrameChangedNotifications = true
+        coordinator.observers = [
+            NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification,
+                                                   object: scroll.contentView, queue: .main) { [weak scroll] _ in
+                MainActor.assumeIsolated { scroll.map(coordinator.reportBottom) }
+            },
+            NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification,
+                                                   object: scroll.documentView, queue: .main) { [weak scroll] _ in
+                MainActor.assumeIsolated { scroll.map(coordinator.reportBottom) }
+            },
+        ]
         return scroll
     }
 
+    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
+        coordinator.observers.forEach(NotificationCenter.default.removeObserver)
+        coordinator.observers = []
+    }
+
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard context.coordinator.markdown != markdown,
+        let coordinator = context.coordinator
+        coordinator.onBottomChange = onBottomChange
+        if coordinator.scrollRequest != scrollToBottomRequest {
+            coordinator.scrollRequest = scrollToBottomRequest
+            Self.scrollToBottom(scroll)
+        }
+        guard coordinator.items != items,
               let textView = scroll.documentView as? NSTextView else { return }
-        context.coordinator.markdown = markdown
+        coordinator.items = items
         let palette = ReportTextRenderer.Palette(
             text: NSColor(Constants.textPrimary),
             muted: NSColor(Constants.textMuted),
             link: NSColor(Constants.orangePrimary)
         )
-        let markdown = markdown
+        let items = items
         DispatchQueue.global(qos: .userInitiated).async {
-            let rendered = ReportTextRenderer.render(markdown, palette: palette)
+            let rendered = ReportTextRenderer.renderThread(items.map { ($0.time, $0.markdown) }, palette: palette)
             DispatchQueue.main.async {
-                // A newer report may have been selected meanwhile.
-                guard context.coordinator.markdown == markdown else { return }
+                // Another session may have been selected meanwhile.
+                guard coordinator.items == items else { return }
                 textView.textStorage?.setAttributedString(rendered)
-                textView.scroll(.zero)
+                Self.scrollToBottom(scroll)
             }
         }
     }
 
+    /// Layout settles over a run loop turn for long text, so scroll again once it has.
+    private static func scrollToBottom(_ scroll: NSScrollView) {
+        guard let textView = scroll.documentView as? NSTextView else { return }
+        textView.scrollToEndOfDocument(nil)
+        DispatchQueue.main.async { textView.scrollToEndOfDocument(nil) }
+    }
+
     final class Coordinator: NSObject, NSTextViewDelegate {
-        var markdown: String?
+        var items: [Item]?
+        var scrollRequest = 0
+        var onBottomChange: (Bool) -> Void = { _ in }
+        var observers: [NSObjectProtocol] = []
+        private var atBottom: Bool?
+
+        @MainActor func reportBottom(_ scroll: NSScrollView) {
+            let bottom = ReportTextView.isAtBottom(visibleMaxY: scroll.contentView.bounds.maxY,
+                                                   documentHeight: scroll.documentView?.frame.height ?? 0)
+            guard bottom != atBottom else { return }
+            atBottom = bottom
+            onBottomChange(bottom)
+        }
 
         /// Paths in reports (`/Users/…`) open in Finder or their app; other links open normally.
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
