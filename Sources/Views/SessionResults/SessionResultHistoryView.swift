@@ -4,6 +4,7 @@ import SwiftUI
 struct SessionResultHistoryView: View {
     let store: SessionResultStore
     let sessionStore: SessionStore
+    let plugin: SessionResultPlugin
 
     @State private var selectedID: UUID?
     @State private var report: SessionResultReport?
@@ -11,10 +12,14 @@ struct SessionResultHistoryView: View {
     var body: some View {
         Group {
             if store.entries.isEmpty {
-                ContentUnavailableView(
-                    t(store.historyUnavailable ? "result_hook.history_unavailable" : "result_hook.history_empty"),
-                    systemImage: "doc.text"
-                )
+                VStack(spacing: 0) {
+                    ContentUnavailableView(
+                        t(store.historyUnavailable ? "result_hook.history_unavailable" : "result_hook.history_empty"),
+                        systemImage: "doc.text"
+                    )
+                    Divider()
+                    SessionResultComposer(plugin: plugin, agent: nil)
+                }
             } else {
                 HSplitView {
                     List(selection: $selectedID) {
@@ -40,12 +45,20 @@ struct SessionResultHistoryView: View {
                     }
                     .frame(minWidth: 190, idealWidth: 245, maxWidth: 360)
 
-                    Group {
-                        if let report, report.source.id == selectedID {
-                            reportDetail(report)
-                        } else {
-                            Color.clear
+                    VStack(spacing: 0) {
+                        Group {
+                            if let report, report.source.id == selectedID {
+                                reportDetail(report)
+                            } else {
+                                Color.clear
+                            }
                         }
+                        .frame(maxHeight: .infinity)
+                        Divider()
+                        SessionResultComposer(
+                            plugin: plugin,
+                            agent: store.entries.first(where: { $0.id == selectedID })?.agent
+                        )
                     }
                     .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
                 }

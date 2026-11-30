@@ -29,6 +29,16 @@ final class SessionResultPlugin {
         }
     }
 
+    /// What the composer under the result history does with typed text.
+    enum ComposerAction: String, CaseIterable, Identifiable {
+        case chineseToEnglish
+        var id: String { rawValue }
+    }
+
+    enum ComposerFailure: Error {
+        case notConfigured
+    }
+
     /// A tool that has nothing to show replies with exactly this word.
     static let skipMarker = "PEACHYPET_SKIP"
 
@@ -71,6 +81,39 @@ final class SessionResultPlugin {
         defaults.set(data, forKey: Self.configurationsKey)
         configurations = saved
         lastErrors[agent] = nil
+    }
+
+    /// Runs the composer action with the engine configured for `agent`, else the first agent that
+    /// has one. Whether the result hook itself is on does not matter; only its tool is reused.
+    func compose(_ text: String, action: ComposerAction, preferring agent: AgentSource?) async throws -> String {
+        let order = (agent.map { [$0] } ?? []) + Self.supportedAgents
+        guard let configuration = order.lazy.compactMap({ self.configuration(for: $0) }).first else {
+            throw ComposerFailure.notConfigured
+        }
+        let tool = SessionResultTool(backend: configuration.backend, executablePath: configuration.executablePath,
+                                     workingDirectory: SessionResultTool.defaultWorkingDirectory,
+                                     proxy: configuration.proxy)
+        let output = try await tool.run(prompt: Self.composerPrompt(action, text: text), sessionID: nil, retainSession: false)
+        return output.markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func composerPrompt(_ action: ComposerAction, text: String) -> String {
+        switch action {
+        case .chineseToEnglish:
+            """
+            Translate the text below into natural English. It is usually a message the user will send
+            to a coding agent, so keep it direct and keep code, paths, identifiers, URLs and Markdown
+            as they are. Return only the translation, without a preface or an enclosing code fence.
+
+            Text (starts on the next line and continues to the end of this prompt):
+            \(text)
+            """
+        }
+    }
+
+    static func composerErrorMessage(_ error: Error) -> String {
+        if case ComposerFailure.notConfigured = error { return t("result_composer.error_not_configured") }
+        return errorMessage(error)
     }
 
     private static func legacyConfiguration(in defaults: UserDefaults) -> Configuration? {

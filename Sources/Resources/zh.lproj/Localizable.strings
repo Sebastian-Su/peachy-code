@@ -430,6 +430,11 @@
 "result_hook.agent" = "原 Agent 会话";
 "result_hook.report_title" = "会话结果";
 "result_hook.copy" = "复制 Markdown";
+"result_composer.placeholder" = "输入中文，⌘↩ 翻译成英文并复制";
+"result_composer.send" = "翻译";
+"result_composer.copy" = "复制译文";
+"result_composer.action.zh_en" = "中译英";
+"result_composer.error_not_configured" = "还没有可用的引擎：先在「设置 → 结果 Hook」里给任一 Agent 选好工具。";
 "result_hook.error_executable" = "找不到本地可执行文件。请检查路径。";
 "result_hook.error_exit" = "本地工具已退出，退出码为 %d。";
 "result_hook.error_empty" = "本地工具没有返回 Markdown。";

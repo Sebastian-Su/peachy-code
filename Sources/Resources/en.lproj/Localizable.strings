@@ -430,6 +430,11 @@
 "result_hook.agent" = "Original Agent session";
 "result_hook.report_title" = "Session result";
 "result_hook.copy" = "Copy Markdown";
+"result_composer.placeholder" = "Type Chinese, ⌘↩ to translate into English and copy";
+"result_composer.send" = "Translate";
+"result_composer.copy" = "Copy translation";
+"result_composer.action.zh_en" = "Chinese → English";
+"result_composer.error_not_configured" = "No engine yet: choose a tool for any agent under Settings → Result Hook.";
 "result_hook.error_executable" = "The local executable could not be found. Check its path.";
 "result_hook.error_exit" = "The local tool exited with code %d.";
 "result_hook.error_empty" = "The local tool returned no Markdown.";

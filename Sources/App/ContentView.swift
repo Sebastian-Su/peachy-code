@@ -120,7 +120,8 @@ struct ContentView: View {
         case .services: ServicesView()
         case .pets: PeachyDashboardView()
         case .settings: SettingsView()
-        case .results: SessionResultHistoryView(store: appStore.sessionResults, sessionStore: appStore.sessionStore)
+        case .results: SessionResultHistoryView(store: appStore.sessionResults, sessionStore: appStore.sessionStore,
+                                                plugin: appStore.sessionResultPlugin)
         }
     }
 

@@ -59,6 +59,37 @@ final class SessionResultHookTests: XCTestCase {
 }
 
 extension SessionResultHookTests {
+    /// The composer translates typed Chinese with the engine of the selected result's agent,
+    /// falling back to the first configured agent; the hook being off does not matter.
+    @MainActor
+    func testComposerTranslatesWithTheSelectedAgentsEngine() async throws {
+        let (plugin, directory, cleanup) = try makePlugin()
+        defer { cleanup() }
+        do {
+            _ = try await plugin.compose("你好", action: .chineseToEnglish, preferring: .codex)
+            XCTFail("no engine configured")
+        } catch SessionResultPlugin.ComposerFailure.notConfigured {}
+
+        let other = directory.appendingPathComponent("other")
+        try "#!/bin/bash\ncat > /dev/null\nprintf 'from other'\n".write(to: other, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: other.path)
+        plugin.save(.init(isEnabled: false, backend: .executable, executablePath: directory.appendingPathComponent("tool").path),
+                    for: .claudeCode)
+        plugin.save(.init(backend: .executable, executablePath: other.path), for: .codex)
+
+        let english = try await plugin.compose("修一下 Pillow 镜像", action: .chineseToEnglish, preferring: .claudeCode)
+        XCTAssertEqual(english, "# 中文报告\n\n- 已完成")
+        let captured = try String(contentsOf: directory.appendingPathComponent("input"), encoding: .utf8)
+        XCTAssertTrue(captured.contains("into natural English"))
+        XCTAssertTrue(captured.hasSuffix("修一下 Pillow 镜像"))
+        XCTAssertFalse(captured.contains("Simplified Chinese"), "not the reply-processing prompt")
+
+        let fallback = try await plugin.compose("你好", action: .chineseToEnglish, preferring: .copilot)
+        XCTAssertEqual(fallback, "# 中文报告\n\n- 已完成", "Copilot has no engine; Claude Code comes first")
+        let selected = try await plugin.compose("你好", action: .chineseToEnglish, preferring: .codex)
+        XCTAssertEqual(selected, "from other")
+    }
+
     @MainActor
     func testDefaultPanelDeliversLocalToolOutputAndPreservesPrompt() async throws {
         let (plugin, directory, cleanup) = try makePlugin()
