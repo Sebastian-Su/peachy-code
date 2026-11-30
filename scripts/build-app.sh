@@ -80,12 +80,14 @@ codesign -dv "$APP" 2>&1 | grep -iE "Identifier|Authority|TeamIdentifier" | head
 # change their cdhash and silently revoke TCC (Accessibility) grants, breaking
 # the global hotkey. Fail loudly instead of shipping a broken bundle.
 SIG_INFO="$(codesign -dvv "$APP" 2>&1)"
-if echo "$SIG_INFO" | grep -q "Signature=adhoc"; then
+# Here-strings, not pipes: grep -q exits on the first match, and under pipefail the
+# writer's SIGPIPE would fail the check at random.
+if grep -q "Signature=adhoc" <<< "$SIG_INFO"; then
   echo "ERROR: bundle is ad-hoc signed. Set SIGN_IDENTITY to a real Apple Development identity." >&2
   echo "  Available identities: security find-identity -v -p codesigning" >&2
   exit 1
 fi
-if ! echo "$SIG_INFO" | grep -q "TeamIdentifier=[A-Z0-9]"; then
+if ! grep -q "TeamIdentifier=[A-Z0-9]" <<< "$SIG_INFO"; then
   echo "ERROR: bundle has no TeamIdentifier. Signing did not use a valid certificate." >&2
   exit 1
 fi
