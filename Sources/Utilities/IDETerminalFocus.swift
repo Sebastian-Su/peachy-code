@@ -9,30 +9,43 @@ enum IDETerminalFocus {
     static func focusSession(
         _ session: AgentSession,
         paseo: PaseoRegistry = .shared,
-        urlOpener: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+        urlOpener: (URL) -> Bool = { NSWorkspace.shared.open($0) },
+        resolveCodexTerminal: @escaping (String?) -> CodexInteractiveBridge.TerminalContext? =
+            CodexInteractiveBridge.resolveTerminalContext,
+        focusTerminal: ((_ terminalPid: Int?, _ shellPid: Int?) -> Void)? = nil
     ) {
         if focusApp(host: session.host, sessionId: session.id, paseo: paseo, urlOpener: urlOpener) {
             return
         }
 
-        var terminalPid = session.terminalPid
-        var shellPid = session.shellPid
-
-        // For Codex sessions without terminal PID, resolve from the process tree
-        if session.agentSource == .codex, terminalPid == nil {
-            if let resolved = CodexInteractiveBridge.resolveTerminalContext(projectDir: session.projectDir) {
-                terminalPid = resolved.terminalPid
-                shellPid = resolved.shellPid
-            }
+        let focusTerminal = focusTerminal ?? { terminalPid, shellPid in
+            focus(
+                terminalPid: terminalPid,
+                shellPid: shellPid,
+                itermSessionId: session.itermSessionId,
+                projectDir: session.projectDir,
+                savedBundleId: session.terminalBundleId
+            )
         }
 
-        focus(
-            terminalPid: terminalPid,
-            shellPid: shellPid,
-            itermSessionId: session.itermSessionId,
-            projectDir: session.projectDir,
-            savedBundleId: session.terminalBundleId
-        )
+        // For Codex sessions without terminal PID, resolve from the process tree. That runs
+        // ps/lsof for every Codex process, so it happens off the main thread.
+        guard session.agentSource == .codex, session.terminalPid == nil else {
+            focusTerminal(session.terminalPid, session.shellPid)
+            return
+        }
+        let projectDir = session.projectDir
+        let shellPid = session.shellPid
+        DispatchQueue.global(qos: .userInitiated).async {
+            let resolved = resolveCodexTerminal(projectDir)
+            DispatchQueue.main.async {
+                if let resolved {
+                    focusTerminal(resolved.terminalPid, resolved.shellPid)
+                } else {
+                    focusTerminal(nil, shellPid)
+                }
+            }
+        }
     }
 
     /// Focus a session hosted by an app. Returns false for terminal and unknown hosts, which
