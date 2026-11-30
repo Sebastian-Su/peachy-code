@@ -37,6 +37,9 @@ struct SessionResultHookEditor: View {
                 TextField(t("result_hook.path"), text: $draft.executablePath,
                           prompt: Text(draft.backend == .codex ? t("result_hook.path_detect") : "/path/to/tool"))
                     .font(.system(.body, design: .monospaced))
+                TextField(t("result_hook.proxy"), text: $draft.proxy,
+                          prompt: Text(t("result_hook.proxy_default")))
+                    .font(.system(.body, design: .monospaced))
                 VStack(alignment: .leading, spacing: 5) {
                     Text(t("result_hook.prompt"))
                     TextEditor(text: $draft.instructions)
