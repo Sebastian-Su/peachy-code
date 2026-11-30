@@ -452,6 +452,8 @@
 "result_hook.editor_title" = "%@ result hook";
 "result_hook.trigger" = "Final reply contains";
 "result_hook.trigger_default" = "Leave blank to process every final reply";
+"result_hook.proxy" = "Proxy";
+"result_hook.proxy_default" = "Leave blank to connect directly, e.g. http://127.0.0.1:7899";
 
 "settings.paseo_remote" = "Paseo remote sessions";
 "settings.paseo_remote_hint" = "Shows end-of-turn reports from agents on hosts connected to the local Paseo daemon and passes them to that agent's result hook. Requires Node.js.";

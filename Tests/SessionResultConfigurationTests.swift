@@ -39,6 +39,43 @@ final class SessionResultConfigurationTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "sessionResult.instructions"), original.instructions)
     }
 
+    /// Settings saved before the proxy field existed decode with no proxy.
+    func testConfigurationSavedWithoutProxyDecodesWithEmptyProxy() throws {
+        let saved = Data(#"{"isEnabled":true,"backend":"codex","executablePath":"","instructions":"x","conversation":"new","destination":"panel","triggerKeyword":"","skipsChineseReplies":true}"#.utf8)
+        let configuration = try JSONDecoder().decode(SessionResultPlugin.Configuration.self, from: saved)
+        XCTAssertEqual(configuration.proxy, "")
+        XCTAssertTrue(configuration.skipsChineseReplies)
+    }
+
+    /// The proxy reaches only the tool process, as the three variables Codex reads.
+    func testProxyIsPassedToTheCodexProcess() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("result-proxy-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let codex = directory.appendingPathComponent("codex")
+        try """
+        #!/bin/bash
+        cat > /dev/null
+        while [ "$#" -gt 0 ]; do
+            if [ "$1" = "--output-last-message" ]; then out="$2"; fi
+            shift
+        done
+        printf '%s|%s|%s' "${HTTPS_PROXY:-none}" "${HTTP_PROXY:-none}" "${ALL_PROXY:-none}" > "$out"
+        """.write(to: codex, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: codex.path)
+
+        let proxied = SessionResultTool(backend: .codex, executablePath: codex.path, workingDirectory: directory,
+                                        proxy: " http://127.0.0.1:7899 ")
+        let output = try await proxied.run(prompt: "hello", sessionID: nil, retainSession: false)
+        XCTAssertEqual(output.markdown, "http://127.0.0.1:7899|http://127.0.0.1:7899|http://127.0.0.1:7899")
+
+        let direct = SessionResultTool(backend: .codex, executablePath: codex.path, workingDirectory: directory)
+        let plain = try await direct.run(prompt: "hello", sessionID: nil, retainSession: false)
+        let inherited = ProcessInfo.processInfo.environment
+        XCTAssertEqual(plain.markdown, [inherited["HTTPS_PROXY"], inherited["HTTP_PROXY"], inherited["ALL_PROXY"]]
+            .map { $0 ?? "none" }.joined(separator: "|"))
+    }
+
     @MainActor
     func testEachAgentUsesOnlyItsSavedPromptAndKeywordBeforeLaunchingTool() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

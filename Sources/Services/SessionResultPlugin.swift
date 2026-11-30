@@ -20,6 +20,8 @@ final class SessionResultPlugin {
         var triggerKeyword = ""
         /// Skip replies whose prose is already Chinese, without launching the tool.
         var skipsChineseReplies = false
+        /// Proxy given only to the tool process; empty connects directly.
+        var proxy = ""
 
         func matches(_ report: String) -> Bool {
             let keyword = triggerKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -94,7 +96,8 @@ final class SessionResultPlugin {
               Self.accepts(event), let sessionID = event.sessionId else { return nil }
 
         let tool = SessionResultTool(backend: configuration.backend, executablePath: configuration.executablePath,
-                                     workingDirectory: SessionResultTool.defaultWorkingDirectory)
+                                     workingDirectory: SessionResultTool.defaultWorkingDirectory,
+                                     proxy: configuration.proxy)
         let conversation = configuration.conversation
         let destination = allowsContinuation ? configuration.destination : .panel
         let key = [event.agentSource.rawValue, sessionID, tool.backend.rawValue, tool.executablePath].joined(separator: ":")
@@ -237,5 +240,6 @@ extension SessionResultPlugin.Configuration {
         destination = try container.decodeIfPresent(SessionResultPlugin.Destination.self, forKey: .destination) ?? destination
         triggerKeyword = try container.decodeIfPresent(String.self, forKey: .triggerKeyword) ?? triggerKeyword
         skipsChineseReplies = try container.decodeIfPresent(Bool.self, forKey: .skipsChineseReplies) ?? skipsChineseReplies
+        proxy = try container.decodeIfPresent(String.self, forKey: .proxy) ?? proxy
     }
 }

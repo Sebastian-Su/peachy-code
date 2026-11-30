@@ -20,6 +20,9 @@ struct SessionResultTool {
     let backend: Backend
     let executablePath: String
     let workingDirectory: URL
+    /// Proxy for this process only, e.g. http://127.0.0.1:7899. An app launched from Finder
+    /// has no shell proxy settings, so Codex would otherwise always connect directly.
+    var proxy = ""
 
     static var defaultWorkingDirectory: URL {
         LocalStorage.appSupportDir.appendingPathComponent("Session Result Tool", isDirectory: true)
@@ -76,11 +79,14 @@ struct SessionResultTool {
             if let sessionID { arguments.append(contentsOf: ["resume", sessionID]) }
             arguments.append("-")
             process.arguments = arguments
-        } else {
-            var environment = ProcessInfo.processInfo.environment
-            environment["PEACHYPET_SESSION_ID"] = sessionID
-            process.environment = environment
         }
+        var environment = ProcessInfo.processInfo.environment
+        if backend == .executable { environment["PEACHYPET_SESSION_ID"] = sessionID }
+        let proxy = proxy.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !proxy.isEmpty {
+            for key in ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"] { environment[key] = proxy }
+        }
+        process.environment = environment
         try process.run()
         process.waitUntilExit()
         guard process.terminationStatus == 0 else { throw Failure.unsuccessfulExit(process.terminationStatus) }
