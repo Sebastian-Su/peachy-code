@@ -14,18 +14,28 @@ struct ReportTextView: NSViewRepresentable {
     var scrollToBottomRequest = 0
     var onBottomChange: (Bool) -> Void = { _ in }
 
+    /// Card padding is the gap between the card edge and the text container.
+    static let cardInset = NSSize(width: 14, height: 14)
+
     static func makeScrollView() -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
+        let scroll = NSScrollView()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
-        if let textView = scroll.documentView as? NSTextView {
-            textView.isEditable = false
-            textView.isSelectable = true
-            textView.drawsBackground = false
-            textView.isRichText = true
-            textView.textContainerInset = NSSize(width: 16, height: 16)
-            textView.linkTextAttributes = [.cursor: NSCursor.pointingHand, .underlineStyle: NSUnderlineStyle.single.rawValue]
-        }
+        scroll.autohidesScrollers = true
+        // TextKit 1: cards are drawn from line fragment rects, and tables already need it.
+        let textView = CardTextView(usingTextLayoutManager: false)
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.drawsBackground = false
+        textView.isRichText = true
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainerInset = NSSize(width: 20 + cardInset.width, height: 16 + cardInset.height)
+        textView.linkTextAttributes = [.cursor: NSCursor.pointingHand, .underlineStyle: NSUnderlineStyle.single.rawValue]
+        scroll.documentView = textView
         return scroll
     }
 
@@ -81,6 +91,8 @@ struct ReportTextView: NSViewRepresentable {
             DispatchQueue.main.async {
                 // Another session may have been selected meanwhile.
                 guard coordinator.items == items else { return }
+                (textView as? CardTextView)?.cardFill = NSColor(Constants.surfaceWhite)
+                (textView as? CardTextView)?.cardStroke = NSColor(Constants.border)
                 textView.textStorage?.setAttributedString(rendered)
                 Self.scrollToBottom(scroll)
             }
@@ -92,6 +104,45 @@ struct ReportTextView: NSViewRepresentable {
         guard let textView = scroll.documentView as? NSTextView else { return }
         textView.scrollToEndOfDocument(nil)
         DispatchQueue.main.async { textView.scrollToEndOfDocument(nil) }
+    }
+
+    /// Draws a rounded card behind each result marked by `ReportTextRenderer.cardKey`.
+    final class CardTextView: NSTextView {
+        var cardFill: NSColor = .textBackgroundColor
+        var cardStroke: NSColor = .separatorColor
+
+        /// One rect per result, in view coordinates, padded by `cardInset`.
+        func cardRects() -> [NSRect] {
+            guard let layoutManager, let textContainer, let storage = textStorage else { return [] }
+            let origin = textContainerOrigin
+            let inset = ReportTextView.cardInset
+            return ReportTextRenderer.cardRanges(in: storage).map { range in
+                let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                // Used rects leave out the spacing between cards.
+                var text = NSRect.null
+                layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, _, _ in
+                    text = text.union(used)
+                }
+                return NSRect(x: origin.x - inset.width,
+                              y: origin.y + text.minY - inset.height,
+                              width: textContainer.size.width + inset.width * 2,
+                              height: text.height + inset.height * 2)
+            }
+        }
+
+        override func drawBackground(in rect: NSRect) {
+            super.drawBackground(in: rect)
+            for card in cardRects() {
+                guard card.intersects(rect) else { continue }
+                let path = NSBezierPath(roundedRect: card.insetBy(dx: 0.5, dy: 0.5),
+                                        xRadius: Constants.cornerRadiusSmall, yRadius: Constants.cornerRadiusSmall)
+                cardFill.setFill()
+                path.fill()
+                cardStroke.setStroke()
+                path.lineWidth = 1
+                path.stroke()
+            }
+        }
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {

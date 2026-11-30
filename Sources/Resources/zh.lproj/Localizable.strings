@@ -432,7 +432,8 @@
 "result_hook.thread_count" = "%d 条";
 "result_hook.copy_latest" = "复制最新一条 Markdown";
 "result_hook.scroll_bottom" = "跳到最底部";
-"result_composer.placeholder" = "输入中文，⌘↩ 翻译成英文并复制";
+"result_composer.placeholder" = "输入中文，回车翻译成英文并复制";
+"result_composer.copied" = "已复制";
 "result_composer.send" = "翻译";
 "result_composer.copy" = "复制译文";
 "result_composer.close" = "关闭译文";

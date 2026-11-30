@@ -22,17 +22,23 @@ struct SessionResultHistoryView: View {
                         t(store.historyUnavailable ? "result_hook.history_unavailable" : "result_hook.history_empty"),
                         systemImage: "doc.text"
                     )
-                    Divider()
                     SessionResultComposer(plugin: plugin, agent: nil)
                 }
+                .background(Constants.lightBackground)
             } else {
-                HSplitView {
-                    List(selection: $selectedID) {
-                        ForEach(threads) { thread in
-                            row(thread).tag(thread.id)
+                HStack(spacing: 0) {
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(threads) { thread in
+                                SessionResultThreadRow(thread: thread, isSelected: thread.id == selectedID)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { selectedID = thread.id }
+                            }
                         }
+                        .padding(8)
                     }
-                    .frame(minWidth: 190, idealWidth: 245, maxWidth: 360)
+                    .frame(minWidth: 240, idealWidth: 300, maxWidth: 360)
+                    Rectangle().fill(Constants.line).frame(width: 1)
 
                     VStack(spacing: 0) {
                         Group {
@@ -44,11 +50,11 @@ struct SessionResultHistoryView: View {
                             }
                         }
                         .frame(maxHeight: .infinity)
-                        Divider()
                         SessionResultComposer(plugin: plugin, agent: selectedThread?.agent)
                     }
                     .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .background(Constants.lightBackground)
             }
         }
         .task(id: store.navigation) {
@@ -74,45 +80,27 @@ struct SessionResultHistoryView: View {
         }
     }
 
-    private func row(_ thread: SessionResultThread) -> some View {
-        let latest = thread.latestEntry
-        return HStack(alignment: .top, spacing: 8) {
-            Image(systemName: thread.agent.sfSymbol)
-                .foregroundStyle(thread.agent.accentColor)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(thread.title ?? latest.label)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
-                Text(latest.label)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(thread.latest, format: .dateTime.month().day().hour().minute())
-                    if thread.entries.count > 1 {
-                        Text(String(format: t("result_hook.thread_count"), thread.entries.count))
-                    }
-                }
-                .foregroundStyle(.secondary)
-            }
-            .font(.caption)
-        }
-        .padding(.vertical, 3)
-    }
-
     private func threadDetail(_ thread: SessionResultThread) -> some View {
         let latest = thread.latestEntry
         return VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(thread.title ?? latest.label)
-                        .font(.headline)
-                    Text(latest.label)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text(thread.sessionID)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                        .font(Constants.heading(size: 15, weight: .semibold))
+                        .foregroundColor(Constants.textPrimary)
+                        .lineLimit(2)
+                    HStack(spacing: 6) {
+                        AgentSourceBadge(source: thread.agent, compact: true)
+                        Text(latest.project ?? "")
+                            .font(Constants.body(size: 12))
+                            .foregroundColor(Constants.textMuted)
+                        Text(thread.sessionID)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundColor(Constants.textMuted.opacity(0.8))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                    }
                 }
                 Spacer()
                 if let session = sessionStore.sessions.first(where: { $0.id == thread.sessionID && $0.agentSource == thread.agent }) {
@@ -121,6 +109,7 @@ struct SessionResultHistoryView: View {
                     } label: {
                         Image(systemName: "arrow.up.right.square")
                     }
+                    .buttonStyle(ResultIconButtonStyle())
                     .help(t("result_hook.open_source"))
                     .accessibilityLabel(t("result_hook.open_source"))
                 }
@@ -131,12 +120,14 @@ struct SessionResultHistoryView: View {
                     } label: {
                         Image(systemName: "doc.on.doc")
                     }
+                    .buttonStyle(ResultIconButtonStyle())
                     .help(t("result_hook.copy_latest"))
                     .accessibilityLabel(t("result_hook.copy_latest"))
                 }
             }
-            .padding()
-            Divider()
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            Rectangle().fill(Constants.line).frame(height: 1)
             ReportTextView(
                 items: reports.map {
                     .init(time: $0.source.receivedAt.formatted(.dateTime.month().day().hour().minute()), markdown: $0.markdown)
@@ -150,12 +141,14 @@ struct SessionResultHistoryView: View {
                     Button {
                         scrollToBottomRequest += 1
                     } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(width: 34, height: 34)
-                            .background(.regularMaterial, in: Circle())
-                            .overlay(Circle().stroke(.separator))
-                            .shadow(radius: 3, y: 1)
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(Constants.textPrimary)
+                            .frame(width: 32, height: 32)
+                            .background(Constants.surfaceWhite, in: Circle())
+                            .overlay(Circle().strokeBorder(Constants.border))
+                            .shadow(color: Constants.cardHoverShadowColor, radius: Constants.cardHoverShadowRadius,
+                                    y: Constants.cardHoverShadowY)
                     }
                     .buttonStyle(.plain)
                     .padding(.bottom, 12)
@@ -165,5 +158,70 @@ struct SessionResultHistoryView: View {
             }
             .onAppear { atBottom = true }
         }
+    }
+}
+
+/// One session in the result list, styled like the rows on the Sessions page.
+private struct SessionResultThreadRow: View {
+    let thread: SessionResultThread
+    let isSelected: Bool
+    @State private var isHovered = false
+
+    var body: some View {
+        let latest = thread.latestEntry
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                AgentSourceBadge(source: thread.agent, compact: true)
+                Text(latest.project ?? latest.label)
+                    .font(Constants.body(size: 11))
+                    .foregroundColor(Constants.textMuted)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(thread.latest, format: .dateTime.month().day().hour().minute())
+                    .font(Constants.body(size: 11))
+                    .foregroundColor(Constants.textMuted)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(thread.title ?? latest.label)
+                    .font(Constants.heading(size: 13, weight: .semibold))
+                    .foregroundColor(isSelected ? Constants.accentText : Constants.textPrimary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if thread.entries.count > 1 {
+                    Text("\(thread.entries.count)")
+                        .font(Constants.body(size: 10, weight: .semibold))
+                        .foregroundColor(Constants.textMuted)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Constants.border, in: Capsule())
+                        .help(String(format: t("result_hook.thread_count"), thread.entries.count))
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: Constants.cornerRadiusSmall)
+                .fill(isSelected ? Constants.orangePrimarySubtle
+                      : (isHovered ? Constants.chip.opacity(0.6) : Constants.surfaceWhite))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: Constants.cornerRadiusSmall)
+                .strokeBorder(isSelected ? Constants.orangePrimary.opacity(0.3) : Constants.border, lineWidth: 1)
+        )
+        .onHover { isHovered = $0 }
+    }
+}
+
+/// Small square icon button used in the result header.
+struct ResultIconButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12, weight: .medium))
+            .foregroundColor(Constants.textPrimary)
+            .frame(width: 28, height: 28)
+            .background(Constants.surfaceWhite, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Constants.border))
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
