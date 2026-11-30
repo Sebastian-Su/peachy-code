@@ -199,6 +199,28 @@ final class PaseoRemoteBridgeTests: XCTestCase {
         XCTAssertEqual(store.activeSessions.first { $0.id == local }?.phase, .running)
     }
 
+    /// Only a remote turn still in progress is spared; a finished one ages out like a local session.
+    func testFinishedRemoteSessionIsStillEndedWhenStale() {
+        let store = SessionStore(idleRetentionDuration: 300)
+        defer { store.stopTimers() }
+        store.autoHideInactiveSessions = false
+        let twoHoursAgo = Date(timeIntervalSinceNow: -7200)
+        func remote(_ id: String, _ phase: AgentSession.Phase) -> AgentSession {
+            var session = AgentSession(id: id, projectDir: nil, projectName: nil, agentSource: .claudeCode,
+                                       status: .active, phase: phase, eventCount: 1,
+                                       startedAt: twoHoursAgo, lastEventAt: twoHoursAgo)
+            session.host = .paseo(agentId: id, serverId: "srv_mini")
+            return session
+        }
+        store.injectSessionForTesting(remote("paseo-remote-idle", .idle))
+        store.injectSessionForTesting(remote("paseo-remote-asking", .waitingInput))
+
+        store.applyReconciliation(hasAssistantProcess: true)
+
+        XCTAssertEqual(store.sessions.first { $0.id == "paseo-remote-idle" }?.status, .ended)
+        XCTAssertEqual(store.sessions.first { $0.id == "paseo-remote-asking" }?.status, .active)
+    }
+
     func testOnlyAgentsOnAnotherHostAreRemote() {
         var session = AgentSession(id: "s", projectDir: nil, projectName: nil, agentSource: .codex, status: .active,
                                    phase: .idle, eventCount: 1, startedAt: Date(), lastEventAt: Date())

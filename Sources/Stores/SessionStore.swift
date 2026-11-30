@@ -65,6 +65,9 @@ struct AgentSession: Identifiable, Codable {
         return false
     }
 
+    /// A remote turn still running or waiting on the user; only the bridge can end it.
+    var isRemoteTurnInProgress: Bool { isRemote && phase != .idle }
+
     var displaySessionTitle: String? {
         func nonEmpty(_ s: String?) -> String? {
             guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
@@ -500,10 +503,11 @@ final class SessionStore {
 
         var changed = false
 
-        // Remote sessions have no local process or transcript; the Paseo bridge ends their turns.
+        // A remote turn in progress has no local process or transcript; the Paseo bridge ends it.
+        // Once finished (idle) it ages out like any other session.
         // 1. If no assistant process at all, end everything
         if !hasAssistantProcess {
-            for i in sessions.indices where sessions[i].status == .active && !sessions[i].isRemote {
+            for i in sessions.indices where sessions[i].status == .active && !sessions[i].isRemoteTurnInProgress {
                 sessions[i].status = .ended
                 sessions[i].phase = .idle
                 clearSubagents(at: i)
@@ -515,7 +519,7 @@ final class SessionStore {
             // A process exists for a different session - but these old ones are dead.
             let staleThreshold: TimeInterval = 3600 // 1 hour
             let now = Date()
-            for i in sessions.indices where sessions[i].status == .active && !sessions[i].isRemote {
+            for i in sessions.indices where sessions[i].status == .active && !sessions[i].isRemoteTurnInProgress {
                 if let lastEvent = sessions[i].lastEventAt,
                    now.timeIntervalSince(lastEvent) > staleThreshold {
                     // Check if transcript was recently modified before killing
