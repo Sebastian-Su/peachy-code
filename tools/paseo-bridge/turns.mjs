@@ -1,13 +1,22 @@
 // Pure helpers shared by the bridge and its tests.
 
-/** A turn starts when an agent begins running; one already running when first seen counts too. */
-export function startedTurn(previousStatus, agent) {
-  return agent.status === "running" && previousStatus !== "running";
+/**
+ * The agent is doing work the user should see as "running": a foreground turn, or a background
+ * task still going after the foreground turn ended (Claude Code reports those with status "idle"
+ * and a non-zero backgroundWork count).
+ */
+export function isWorking(agent) {
+  return agent.status === "running" || (agent.backgroundWork?.count ?? 0) > 0;
 }
 
-/** A turn ends when an agent we saw running becomes idle or errors. */
-export function endedTurn(previousStatus, agent) {
-  return previousStatus === "running" && (agent.status === "idle" || agent.status === "error");
+/** Work begins when the agent starts working and was not working before; startup counts too. */
+export function startedTurn(wasWorking, agent) {
+  return isWorking(agent) && !wasWorking;
+}
+
+/** Work ends when an agent we saw working stops working and settles into idle or error. */
+export function endedTurn(wasWorking, agent) {
+  return wasWorking === true && !isWorking(agent) && (agent.status === "idle" || agent.status === "error");
 }
 
 /**
@@ -15,6 +24,8 @@ export function endedTurn(previousStatus, agent) {
  * still carries its attention timestamp, which is newer than the previous snapshot.
  */
 export function finishedWhileAway(agent, previousSnapshotAt) {
+  // A turn whose background task is still running has not finished, however stale the snapshot.
+  if (isWorking(agent)) return false;
   if (previousSnapshotAt == null || !agent.attentionTimestamp) return false;
   if (agent.attentionReason !== "finished" && agent.attentionReason !== "error") return false;
   return Date.parse(agent.attentionTimestamp) > previousSnapshotAt;

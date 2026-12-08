@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { endedTurn, finalReply, finishedWhileAway, isReportable, pendingInput, startedTurn } from "./turns.mjs";
+import { endedTurn, finalReply, finishedWhileAway, isReportable, isWorking, pendingInput, startedTurn } from "./turns.mjs";
 
-test("a turn ends only on a running to idle or error transition", () => {
-  assert.equal(endedTurn("running", { status: "idle" }), true);
-  assert.equal(endedTurn("running", { status: "error" }), true);
-  assert.equal(endedTurn(undefined, { status: "idle" }), false);
-  assert.equal(endedTurn("idle", { status: "idle" }), false);
-  assert.equal(endedTurn("running", { status: "closed" }), false);
+test("an agent is working while running or while a background task runs", () => {
+  assert.equal(isWorking({ status: "running" }), true);
+  assert.equal(isWorking({ status: "idle", backgroundWork: { count: 2 } }), true);
+  assert.equal(isWorking({ status: "idle", backgroundWork: { count: 0 } }), false);
+  assert.equal(isWorking({ status: "idle" }), false);
+  assert.equal(isWorking({ status: "error" }), false);
+});
+
+test("a turn ends only when all work stops, on idle or error", () => {
+  assert.equal(endedTurn(true, { status: "idle" }), true);
+  assert.equal(endedTurn(true, { status: "error" }), true);
+  // The last background task finished: idle with no background work left.
+  assert.equal(endedTurn(true, { status: "idle", backgroundWork: { count: 0 } }), true);
+  // A background task is still running after the foreground turn: not ended yet.
+  assert.equal(endedTurn(true, { status: "idle", backgroundWork: { count: 1 } }), false);
+  assert.equal(endedTurn(false, { status: "idle" }), false);
+  assert.equal(endedTurn(true, { status: "closed" }), false);
 });
 
 test("delegated children are not reported", () => {
@@ -34,13 +45,22 @@ test("a reconnect snapshot reports turns that finished while the link was down",
   assert.equal(finishedWhileAway(agent(null), before), false);
   // The first snapshot after start only seeds state.
   assert.equal(finishedWhileAway(agent("2026-11-18T15:03:37Z"), undefined), false);
+  // A background task is still running: not finished, even if the snapshot looks stale.
+  assert.equal(finishedWhileAway(
+    { status: "idle", backgroundWork: { count: 1 }, attentionReason: "finished", attentionTimestamp: "2026-11-18T15:03:37Z" },
+    before), false);
 });
 
-test("a turn starts when an agent begins running, including one already running at startup", () => {
+test("a turn starts when work begins: running, a background task, or work already underway at startup", () => {
+  assert.equal(startedTurn(false, { status: "running" }), true);
   assert.equal(startedTurn(undefined, { status: "running" }), true);
-  assert.equal(startedTurn("idle", { status: "running" }), true);
-  assert.equal(startedTurn("running", { status: "running" }), false);
-  assert.equal(startedTurn("idle", { status: "idle" }), false);
+  // A background task begins while the foreground stays idle.
+  assert.equal(startedTurn(false, { status: "idle", backgroundWork: { count: 1 } }), true);
+  assert.equal(startedTurn(undefined, { status: "idle", backgroundWork: { count: 1 } }), true);
+  // Already working: a foreground turn handing off to a background task is not a new start.
+  assert.equal(startedTurn(true, { status: "running" }), false);
+  assert.equal(startedTurn(true, { status: "idle", backgroundWork: { count: 1 } }), false);
+  assert.equal(startedTurn(false, { status: "idle" }), false);
 });
 
 test("a pending question or permission is the input the agent waits for", () => {
