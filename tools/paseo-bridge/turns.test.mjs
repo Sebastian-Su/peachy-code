@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { endedTurn, finalReply, finishedWhileAway, isReportable, isWorking, pendingInput, startedTurn } from "./turns.mjs";
+import { endedTurn, finalReply, finishedWhileAway, hostAgents, isReportable, isWorking, pendingInput, startedTurn } from "./turns.mjs";
 
 test("an agent is working while running or while a background task runs", () => {
   assert.equal(isWorking({ status: "running" }), true);
@@ -71,4 +71,18 @@ test("a pending question or permission is the input the agent waits for", () => 
   assert.deepEqual(pendingInput({ pendingPermissions: [{ id: "p3", name: "Bash" }] }), { id: "p3", text: "Bash" });
   assert.equal(pendingInput({ pendingPermissions: [] }), null);
   assert.equal(pendingInput({}), null);
+});
+
+test("a host's live agents list which are present and which are working", () => {
+  const entries = [
+    { agent: { id: "a1", status: "idle" } },
+    { agent: { id: "a2", status: "running" } },
+    { agent: { id: "a3", status: "idle", backgroundWork: { count: 1 } } },
+    { agent: { id: "a4", status: "error" } },
+  ];
+  assert.deepEqual(hostAgents(entries), {
+    agentIds: ["a1", "a2", "a3", "a4"],
+    workingAgentIds: ["a2", "a3"],
+  });
+  assert.deepEqual(hostAgents([]), { agentIds: [], workingAgentIds: [] });
 });
