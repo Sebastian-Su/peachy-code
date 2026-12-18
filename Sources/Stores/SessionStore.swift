@@ -907,6 +907,43 @@ final class SessionStore {
         scheduleIdleExpiryTimer()
     }
 
+    /// Reconciles the active sessions of a remote Paseo host against the agents it lists now.
+    /// An agent that was archived or deleted is gone, so its session ends rather than staying
+    /// running; a listed agent's working state settles stale running sessions and resumes ones
+    /// that were left idle. A session waiting for input is left alone while the agent works.
+    func reconcileRemoteAgents(serverId: String, agentIds: [String], workingAgentIds: [String]) {
+        let present = Set(agentIds)
+        let working = Set(workingAgentIds)
+        var changed = false
+        for i in sessions.indices where sessions[i].status == .active {
+            guard case .paseo(let agentId, let hostServerId) = sessions[i].host, hostServerId == serverId else { continue }
+            let sessionId = sessions[i].id
+            if !present.contains(agentId) {
+                sessions[i].status = .ended
+                sessions[i].phase = .idle
+                sessions[i].idleUntil = nil
+                clearSubagents(at: i)
+                PeachyLog.session.info("Session ended (remote agent gone): \(sessionId)")
+                changed = true
+            } else if working.contains(agentId) {
+                if sessions[i].phase == .idle {
+                    sessions[i].phase = .running
+                    clearIdleUntil(for: sessionId)
+                    changed = true
+                }
+            } else if sessions[i].phase == .running || sessions[i].phase == .compacting {
+                sessions[i].phase = .idle
+                clearSubagents(at: i)
+                setIdleUntil(for: sessionId)
+                changed = true
+            }
+        }
+        if changed {
+            persist()
+            onPhasesChanged?()
+        }
+    }
+
     // MARK: - Metadata Updates
 
     /// A host known from outside the session's own events (an agent on a remote Paseo host).

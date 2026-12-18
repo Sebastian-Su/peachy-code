@@ -46,6 +46,17 @@ export function isReportable(agent) {
   return !agent.labels?.["paseo.parent-agent-id"];
 }
 
+/** The agents a host lists right now, and which of them are working. */
+export function hostAgents(entries = []) {
+  const agentIds = [];
+  const workingAgentIds = [];
+  for (const { agent } of entries) {
+    agentIds.push(agent.id);
+    if (isWorking(agent)) workingAgentIds.push(agent.id);
+  }
+  return { agentIds, workingAgentIds };
+}
+
 /** The final reply is the trailing run of assistant message chunks in the latest turn. */
 export function finalReply(entries = []) {
   const chunks = [];

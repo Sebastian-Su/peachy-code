@@ -193,6 +193,13 @@ final class AppStore {
             guard let self else { return }
             Task { @MainActor in await self.handleRemoteInputNeeded(turn) }
         }
+        paseoRemoteBridge.onRemoteAgents = { [weak self] agents in
+            guard let self else { return }
+            Task { @MainActor in
+                self.sessionStore.reconcileRemoteAgents(serverId: agents.serverId, agentIds: agents.agentIds,
+                                                        workingAgentIds: agents.workingAgentIds)
+            }
+        }
 
         // Wire event bus -> custom input endpoint
         eventBus.onInput = { [weak self] name, value in

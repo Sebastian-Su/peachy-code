@@ -12,6 +12,14 @@ final class PaseoRemoteBridge {
         let watching: Bool
     }
 
+    /// The agents a remote host lists right now, and which of them are working.
+    struct Agents: Decodable, Equatable {
+        let serverId: String
+        let host: String
+        let agentIds: [String]
+        let workingAgentIds: [String]
+    }
+
     struct RemoteTurn: Decodable, Equatable {
         let serverId: String
         let host: String
@@ -29,6 +37,7 @@ final class PaseoRemoteBridge {
         case connected
         case disconnected
         case hosts([Host])
+        case agents(Agents)
         case turnStarted(RemoteTurn)
         case turnEnded(RemoteTurn)
         case inputNeeded(RemoteTurn)
@@ -47,6 +56,7 @@ final class PaseoRemoteBridge {
 
     private(set) var status: Status = .off
     var onRemoteTurn: ((RemoteTurn) -> Void)?
+    var onRemoteAgents: ((Agents) -> Void)?
     var onRemoteInputNeeded: ((RemoteTurn) -> Void)?
 
     @ObservationIgnored private var process: Process?
@@ -66,6 +76,7 @@ final class PaseoRemoteBridge {
         case "connected": return .connected
         case "disconnected": return .disconnected
         case "hosts": return .hosts(envelope.hosts ?? [])
+        case "agents": return (try? decoder.decode(Agents.self, from: line)).map(Message.agents)
         case "turn_started": return (try? decoder.decode(RemoteTurn.self, from: line)).map(Message.turnStarted)
         case "turn_ended": return (try? decoder.decode(RemoteTurn.self, from: line)).map(Message.turnEnded)
         case "input_needed": return (try? decoder.decode(RemoteTurn.self, from: line)).map(Message.inputNeeded)
@@ -209,6 +220,7 @@ final class PaseoRemoteBridge {
             case .connected: status = .connected(hosts: [])
             case .disconnected: status = .waitingForDaemon
             case .hosts(let hosts): status = .connected(hosts: hosts)
+            case .agents(let agents): onRemoteAgents?(agents)
             case .turnStarted(let turn), .turnEnded(let turn): onRemoteTurn?(turn)
             case .inputNeeded(let turn): onRemoteInputNeeded?(turn)
             }

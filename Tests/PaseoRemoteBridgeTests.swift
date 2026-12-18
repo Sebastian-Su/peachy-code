@@ -221,6 +221,69 @@ final class PaseoRemoteBridgeTests: XCTestCase {
         XCTAssertEqual(store.sessions.first { $0.id == "paseo-remote-asking" }?.status, .active)
     }
 
+    func testDecodesTheLiveAgentListOfAHost() {
+        let line = #"{"type":"agents","serverId":"srv_mini","host":"MacMini","agentIds":["a1","a2"],"workingAgentIds":["a2"]}"#
+        XCTAssertEqual(PaseoRemoteBridge.decode(line: Data(line.utf8)),
+                       .agents(.init(serverId: "srv_mini", host: "MacMini", agentIds: ["a1", "a2"], workingAgentIds: ["a2"])))
+    }
+
+    /// Paseo drops an agent from the host when it is archived or deleted. A session still
+    /// marked active for an agent that is gone must end instead of running forever.
+    func testRemoteSessionEndsWhenItsAgentIsGone() throws {
+        let store = SessionStore()
+        defer { store.stopTimers() }
+        let gone = AgentSession(id: "paseo-remote-gone", projectDir: nil, projectName: nil, agentSource: .codex,
+                                status: .active, phase: .running, eventCount: 1,
+                                startedAt: Date(timeIntervalSinceNow: -7200), lastEventAt: Date(timeIntervalSinceNow: -7200))
+        var goneSession = gone
+        goneSession.host = .paseo(agentId: "gone", serverId: "srv_mini")
+        store.injectSessionForTesting(goneSession)
+
+        var otherHost = AgentSession(id: "paseo-remote-gone-other", projectDir: nil, projectName: nil, agentSource: .codex,
+                                     status: .active, phase: .running, eventCount: 1,
+                                     startedAt: Date(timeIntervalSinceNow: -7200), lastEventAt: Date(timeIntervalSinceNow: -7200))
+        otherHost.host = .paseo(agentId: "gone", serverId: "srv_other")
+        store.injectSessionForTesting(otherHost)
+
+        store.reconcileRemoteAgents(serverId: "srv_mini", agentIds: ["a1"], workingAgentIds: [])
+
+        let ended = try XCTUnwrap(store.sessions.first { $0.id == "paseo-remote-gone" })
+        XCTAssertEqual(ended.status, .ended)
+        XCTAssertEqual(ended.phase, .idle)
+        // The same agent id on another host is untouched.
+        let other = try XCTUnwrap(store.sessions.first { $0.id == "paseo-remote-gone-other" })
+        XCTAssertEqual(other.status, .active)
+        XCTAssertEqual(other.phase, .running)
+    }
+
+    /// A session that still exists on the host follows the host's view: working keeps or shows
+    /// it running, idle settles it, and a question left waiting is not overwritten.
+    func testRemoteSessionFollowsTheLiveAgentStatus() throws {
+        let store = SessionStore()
+        defer { store.stopTimers() }
+        func remote(_ id: String, _ phase: AgentSession.Phase) -> AgentSession {
+            var session = AgentSession(id: "paseo-remote-\(id)", projectDir: nil, projectName: nil, agentSource: .claudeCode,
+                                       status: .active, phase: phase, eventCount: 1,
+                                       startedAt: Date(timeIntervalSinceNow: -7200), lastEventAt: Date(timeIntervalSinceNow: -7200))
+            session.host = .paseo(agentId: id, serverId: "srv_mini")
+            store.injectSessionForTesting(session)
+            return session
+        }
+        _ = remote("idle-stale", .running)
+        _ = remote("working-stale", .idle)
+        _ = remote("asking", .waitingInput)
+
+        store.reconcileRemoteAgents(serverId: "srv_mini", agentIds: ["idle-stale", "working-stale", "asking"],
+                                    workingAgentIds: ["working-stale", "asking"])
+
+        func phase(_ id: String) -> AgentSession.Phase? {
+            store.sessions.first { $0.id == "paseo-remote-\(id)" }?.phase
+        }
+        XCTAssertEqual(phase("idle-stale"), .idle)
+        XCTAssertEqual(phase("working-stale"), .running)
+        XCTAssertEqual(phase("asking"), .waitingInput)
+    }
+
     func testOnlyAgentsOnAnotherHostAreRemote() {
         var session = AgentSession(id: "s", projectDir: nil, projectName: nil, agentSource: .codex, status: .active,
                                    phase: .idle, eventCount: 1, startedAt: Date(), lastEventAt: Date())

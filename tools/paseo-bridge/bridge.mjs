@@ -2,7 +2,7 @@
 // PeachyPet. Output is one JSON object per stdout line; diagnostics go to stderr.
 // Local agents are skipped: PeachyPet already receives their hooks directly.
 import { createPaseoClient } from "@getpaseo/client";
-import { endedTurn, finalReply, finishedWhileAway, isReportable, isWorking, pendingInput, startedTurn } from "./turns.mjs";
+import { endedTurn, finalReply, finishedWhileAway, hostAgents, isReportable, isWorking, pendingInput, startedTurn } from "./turns.mjs";
 
 const url = process.env.PASEO_URL || "ws://127.0.0.1:6767/ws";
 const HOST_SYNC_MS = 30_000;
@@ -49,6 +49,18 @@ async function report(remote, host, agent) {
 
 async function watch(client, host) {
   const remote = await client.hosts.client(host.serverId);
+  const live = new Set(); // ids the host lists now; an agent that leaves is ended in PeachyPet
+  const keyOf = (agentId) => `${host.serverId}/${agentId}`;
+  const emitAgents = () => {
+    const workingAgentIds = [...live].filter((id) => working.get(keyOf(id)) === true);
+    emit({ type: "agents", serverId: host.serverId, host: host.label, agentIds: [...live], workingAgentIds });
+  };
+  const forget = (agentId) => {
+    const key = keyOf(agentId);
+    working.delete(key);
+    waiting.delete(key);
+    reported.delete(key);
+  };
   const observe = (agent, previousSnapshotAt) => {
     const key = `${host.serverId}/${agent.id}`;
     const wasWorking = working.get(key);
@@ -72,16 +84,37 @@ async function watch(client, host) {
   };
   const directory = await remote.agents.list({ filter: { includeArchived: false }, subscribe: {} });
   let snapshotAt = Date.now();
-  for (const { agent } of directory.entries) observe(agent);
+  for (const { agent } of directory.entries) {
+    live.add(agent.id);
+    observe(agent);
+  }
+  emitAgents();
   directory.subscription.subscribe({
     // Delivered again after the host link reconnects; the SDK restores the observation.
     snapshot({ entries }) {
       const previousSnapshotAt = snapshotAt;
       snapshotAt = Date.now();
+      const listed = hostAgents(entries);
+      for (const agentId of live) {
+        if (!listed.agentIds.includes(agentId)) forget(agentId);
+      }
+      live.clear();
+      for (const agentId of listed.agentIds) live.add(agentId);
       for (const { agent } of entries) observe(agent, previousSnapshotAt);
+      emitAgents();
     },
     update(message) {
-      if (message.type === "agent_update" && message.payload.kind === "upsert") observe(message.payload.agent);
+      if (message.type !== "agent_update") return;
+      if (message.payload.kind === "upsert") {
+        live.add(message.payload.agent.id);
+        observe(message.payload.agent);
+      } else if (message.payload.kind === "remove") {
+        // Archived or deleted on the host: the agent is gone, not finished.
+        const agentId = message.payload.agentId;
+        forget(agentId);
+        live.delete(agentId);
+        emitAgents();
+      }
     },
   });
   return {
